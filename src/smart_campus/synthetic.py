@@ -236,7 +236,8 @@ def main() -> None:
         "accessibility_audit": build_accessibility(buildings, rng),
     }
     for name, df in outputs.items():
-        df.to_parquet(SYNTHETIC_DIR / f"{name}.parquet", index=False)
+        # Microseconds: Spark cannot read pandas' default nanosecond Parquet timestamps.
+        df.to_parquet(SYNTHETIC_DIR / f"{name}.parquet", index=False, coerce_timestamps="us")
         log.info("%s: %d rows", name, len(df))
 
 

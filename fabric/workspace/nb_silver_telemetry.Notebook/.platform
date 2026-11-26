@@ -1,0 +1,12 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "metadata": {
+    "type": "Notebook",
+    "displayName": "nb_silver_telemetry",
+    "description": "Silver layer: typed campus buildings, weather and meter readings with spike and stuck-sensor flags, rejects and data quality results."
+  },
+  "config": {
+    "version": "2.0",
+    "logicalId": "287504b7-e38e-48bc-9d5d-bd7122753936"
+  }
+}

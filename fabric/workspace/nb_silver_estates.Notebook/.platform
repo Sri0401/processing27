@@ -1,0 +1,12 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "metadata": {
+    "type": "Notebook",
+    "displayName": "nb_silver_estates",
+    "description": "Silver layer: typed and conformed assets, condition surveys, work orders and accessibility checks, with data quality results."
+  },
+  "config": {
+    "version": "2.0",
+    "logicalId": "7bb1b831-7c8b-47ff-a12d-a95352320b51"
+  }
+}
