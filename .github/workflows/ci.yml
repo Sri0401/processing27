@@ -56,6 +56,71 @@ jobs:
       - if: failure()
         run: docker compose logs --tail 200
 
+  dbt-snowflake:
+    name: dbt compile (Snowflake target)
+    runs-on: ubuntu-24.04
+    needs: lint-test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-snowflake.txt
+      - run: pip install -r requirements-snowflake.txt
+      # Renders every model and test with the Snowflake macros, offline (no account needed).
+      # The incremental model is excluded: compiling it asks the warehouse whether it exists.
+      - name: Compile for Snowflake
+        working-directory: warehouse/dbt
+        env:
+          SNOWFLAKE_ACCOUNT: ci-offline
+          SNOWFLAKE_PRIVATE_KEY_PATH: /dev/null
+        run: dbt compile --target snowflake --no-populate-cache --exclude int_meter_readings_flagged
+
+  # Full dbt build against a zero-copy clone of the live Snowflake warehouse (ADR 0011).
+  # Runs only when the repo has the SNOWFLAKE_ACCOUNT variable and the CI key secret
+  # (warehouse/snowflake/README.md), and never for pull requests from forks.
+  dbt-snowflake-clone:
+    name: dbt build on a zero-copy clone (Snowflake)
+    if: >-
+      vars.SNOWFLAKE_ACCOUNT != '' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    needs: dbt-snowflake
+    env:
+      SNOWFLAKE_ACCOUNT: ${{ vars.SNOWFLAKE_ACCOUNT }}
+      SNOWFLAKE_USER: SVC_SMART_CAMPUS_CI
+      SNOWFLAKE_ROLE: CI_RUNNER
+      CLONE_DB: SMART_CAMPUS_CI_${{ github.run_id }}_${{ github.run_attempt }}
+      PYTHONPATH: src
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-snowflake.txt
+      - run: pip install -r requirements-snowflake.txt
+      - name: Write the CI service user's key
+        env:
+          KEY: ${{ secrets.SNOWFLAKE_CI_PRIVATE_KEY }}
+        run: |
+          umask 077
+          printf '%s\n' "$KEY" > "$RUNNER_TEMP/snowflake_ci.p8"
+          echo "SNOWFLAKE_PRIVATE_KEY_PATH=$RUNNER_TEMP/snowflake_ci.p8" >> "$GITHUB_ENV"
+      - name: Clone SMART_CAMPUS
+        run: python -m smart_campus.snowflake_ci clone "$CLONE_DB"
+      - name: dbt build on the clone
+        working-directory: warehouse/dbt
+        env:
+          SNOWFLAKE_DATABASE: ${{ env.CLONE_DB }}
+        run: dbt build --target snowflake
+      - name: Drop the clone (and any left by cancelled runs)
+        if: always()
+        run: |
+          python -m smart_campus.snowflake_ci drop "$CLONE_DB"
+          python -m smart_campus.snowflake_ci prune --hours 6
+
   infra:
     name: CDK tests + synth
     runs-on: ubuntu-24.04

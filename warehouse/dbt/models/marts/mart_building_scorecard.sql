@@ -10,7 +10,7 @@ with energy as (
         sum(kwh)                                                    as energy_kwh,
         sum(cost_gbp)                                               as energy_cost_gbp,
         sum(tco2e)                                                  as energy_tco2e,
-        max(eui_vs_peer_median) filter (where meter = 'electricity') as electricity_eui_vs_peer
+        max(case when meter = 'electricity' then eui_vs_peer_median end) as electricity_eui_vs_peer
     from {{ ref('mart_building_energy_kpis') }}
     group by 1
 ),
@@ -25,8 +25,8 @@ assets as (
     select
         building_id,
         count(*)                                                    as assets,
-        count(*) filter (where condition_grade in ('C', 'D'))       as assets_poor_or_worse,
-        count(*) filter (where investment_priority like '1%')       as assets_replace_now,
+        count(case when condition_grade in ('C', 'D') then 1 end)   as assets_poor_or_worse,
+        count(case when investment_priority like '1%' then 1 end)   as assets_replace_now,
         sum(backlog_cost_gbp)                                       as backlog_cost_gbp
     from {{ ref('mart_asset_condition') }}
     group by 1
@@ -36,7 +36,7 @@ maintenance as (
     select
         building_id,
         sum(total_cost_gbp)                                         as maintenance_cost_gbp,
-        sum(total_cost_gbp) filter (where work_type = 'reactive')
+        sum(case when work_type = 'reactive' then total_cost_gbp end)
             / nullif(sum(total_cost_gbp), 0)                        as reactive_cost_share,
         avg(is_sla_met::int)                                        as sla_compliance
     from {{ ref('fct_work_orders') }}

@@ -16,7 +16,7 @@
 with readings as (
     select
         *,
-        reading_ts at time zone 'Europe/London' as local_ts
+        {{ to_local_ts('reading_ts') }} as local_ts
     from {{ ref('int_meter_readings_flagged') }}
 ),
 
@@ -28,7 +28,7 @@ enriched as (
         r.local_ts,
         r.local_ts::date                                    as local_date,
         extract(hour from r.local_ts)::int                  as local_hour,
-        extract(isodow from r.local_ts) in (6, 7)           as is_weekend,
+        {{ iso_day_of_week('r.local_ts') }} in (6, 7)        as is_weekend,
         r.kwh,
         r.is_spike,
         r.is_stuck,

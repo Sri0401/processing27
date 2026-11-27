@@ -40,12 +40,12 @@ run_starts as (
     select
         *,
         case
-            when lag(kwh) over meter_series = kwh
-             and reading_ts - lag(reading_ts) over meter_series = interval '1 hour' then 0
+            when lag(kwh) over (partition by building_id, meter order by reading_ts) = kwh
+             and {{ seconds_between('lag(reading_ts) over (partition by building_id, meter order by reading_ts)',
+                                    'reading_ts') }} = 3600 then 0
             else 1
         end as is_run_start
     from readings
-    window meter_series as (partition by building_id, meter order by reading_ts)
 ),
 
 runs as (
@@ -58,15 +58,12 @@ runs as (
 windowed as (
     select
         *,
-        avg(kwh)         over trailing_week as trailing_mean_kwh,
-        stddev_samp(kwh) over trailing_week as trailing_std_kwh,
+        avg(kwh)         over ({{ trailing_hours_window('building_id, meter', 'reading_ts', 168, 1) }})
+                                                                    as trailing_mean_kwh,
+        stddev_samp(kwh) over ({{ trailing_hours_window('building_id, meter', 'reading_ts', 168, 1) }})
+                                                                    as trailing_std_kwh,
         count(*)         over (partition by building_id, meter, run_id) as run_length_hours
     from runs
-    window
-        trailing_week as (
-            partition by building_id, meter order by reading_ts
-            range between interval '168 hours' preceding and interval '1 hour' preceding
-        )
 )
 
 select
@@ -80,7 +77,7 @@ select
     trailing_mean_kwh,
     trailing_std_kwh,
     coalesce(
-        kwh > trailing_mean_kwh + {{ var('spike_sigma') }} * greatest(trailing_std_kwh, 0.5)
+        kwh > trailing_mean_kwh + {{ var('spike_sigma') }} * greatest(coalesce(trailing_std_kwh, 0), 0.5)
         and kwh > 2 * trailing_mean_kwh + 1,
         false
     )                                                                   as is_spike,

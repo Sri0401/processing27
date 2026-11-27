@@ -13,6 +13,8 @@ models:
 
   - name: dim_date
     description: Calendar with UK academic terms.
+    config:
+      meta: {row_access: null}  # no building column: the calendar is not sensitive
     columns:
       - name: date_day
         tests: [unique, not_null]
@@ -80,13 +82,26 @@ models:
 
   - name: mart_telemetry_rejects
     description: Dead-lettered messages per day and reason.
+    config:
+      meta: {row_access: null}  # platform team view; building_id comes from untrusted payloads and may be null
 
   # ---------------------------------------------------------------- estates
   - name: fct_work_orders
-    description: One row per maintenance work order, with SLA outcome against seed priority_slas.
+    description: >
+      One row per maintenance work order, with SLA outcome against seed priority_slas.
+      Per-job costs and contractor names are commercially sensitive: on Snowflake they are tagged
+      and masked for every role except FINANCE_ANALYST (and dbt). Monthly totals are not masked.
     columns:
       - name: work_order_id
         tests: [unique, not_null]
+      - name: contractor
+        meta: {sensitivity: commercial}
+      - name: labour_cost_gbp
+        meta: {sensitivity: commercial}
+      - name: material_cost_gbp
+        meta: {sensitivity: commercial}
+      - name: total_cost_gbp
+        meta: {sensitivity: commercial}
 
   - name: mart_maintenance_spend_monthly
     description: Maintenance spend per building, month and asset class, split reactive vs planned.

@@ -13,3 +13,6 @@ Short records of significant decisions: the context, what was decided, and what 
 | [0007](0007-time-series-storage.md) | TimescaleDB locally, native partitioning on Aurora | Accepted |
 | [0008](0008-azure-deployment.md) | Deploy a live Azure environment alongside the AWS design, within subscription guardrails | Accepted |
 | [0009](0009-aws-demo-deployment.md) | Deploy the AWS stack briefly on a Free-plan account for a live demo, then tear down | Accepted |
+| [0010](0010-snowflake-port.md) | Run the same dbt project on Snowflake through cross-database macros | Accepted |
+| [0011](0011-snowflake-ci-clones.md) | Test dbt changes on ephemeral zero-copy clones of the Snowflake warehouse | Accepted |
+| [0012](0012-snowflake-governance.md) | Building-level row access and tag-based masking on Snowflake, declared in dbt | Accepted |

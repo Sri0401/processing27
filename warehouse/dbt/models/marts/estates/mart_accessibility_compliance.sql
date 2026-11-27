@@ -13,17 +13,17 @@ select
     b.space_usage,
     b.age_band,
     max(c.audit_date)                                                           as audit_date,
-    count(*) filter (where c.is_applicable)                                     as applicable_checks,
-    count(*) filter (where c.result = 'pass')                                   as passed,
-    count(*) filter (where c.result = 'partial')                                as partial,
-    count(*) filter (where c.result = 'fail')                                   as failed,
-    count(*) filter (where c.result = 'fail' and c.severity = 'high')           as high_severity_fails,
-    avg(c.compliance_score) filter (where c.is_applicable)                      as compliance_pct,
+    count(case when c.is_applicable then 1 end)                                 as applicable_checks,
+    count(case when c.result = 'pass' then 1 end)                               as passed,
+    count(case when c.result = 'partial' then 1 end)                            as partial,
+    count(case when c.result = 'fail' then 1 end)                               as failed,
+    count(case when c.result = 'fail' and c.severity = 'high' then 1 end)       as high_severity_fails,
+    avg(case when c.is_applicable then c.compliance_score end)                  as compliance_pct,
     sum(c.remediation_cost_gbp)                                                 as remediation_cost_gbp,
     case
-        when count(*) filter (where c.result = 'fail' and c.severity = 'high') > 0
-          or avg(c.compliance_score) filter (where c.is_applicable) < 0.6 then 'Red'
-        when avg(c.compliance_score) filter (where c.is_applicable) < 0.9 then 'Amber'
+        when count(case when c.result = 'fail' and c.severity = 'high' then 1 end) > 0
+          or avg(case when c.is_applicable then c.compliance_score end) < 0.6 then 'Red'
+        when avg(case when c.is_applicable then c.compliance_score end) < 0.9 then 'Amber'
         else 'Green'
     end                                                                         as rag_status
 from checks c

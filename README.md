@@ -12,7 +12,7 @@ The platform is designed for **AWS** (IoT Core → Lambda → Aurora PostgreSQL,
 |---|---|
 | **Data** | 3.87M hourly meter readings from 147 real UK campus buildings ([BDG2](#data-sources), CC BY 4.0) + synthetic CAFM, condition-survey and access-audit data |
 | **Headline finding** | **£222k/yr and 1,111 tCO₂e/yr** of out-of-hours energy waste against a £3.87M energy bill. The ten largest opportunities account for 42% of it |
-| **Stack** | Python · SQL · dbt · PostgreSQL/TimescaleDB · MQTT · Grafana · Docker · AWS CDK · GitHub Actions |
+| **Stack** | Python · SQL · dbt · PostgreSQL/TimescaleDB · Snowflake · Microsoft Fabric (PySpark, Delta) · MQTT · Grafana · Docker · AWS CDK · Bicep · GitHub Actions |
 
 ![Campus energy dashboard](docs/images/dashboard-energy.png)
 
@@ -75,6 +75,9 @@ Why it's built this way is recorded in [Architecture Decision Records](docs/adr/
 | **Operating a live cloud platform** | [`infra-azure/`](infra-azure/): the same handler and warehouse deployed on Azure with managed identities, Key Vault, a budget alert and scale-to-zero, within existing subscription guardrails ([ADR 0008](docs/adr/0008-azure-deployment.md)) |
 | **Infrastructure as code (CDK)** | `infra/`, with [assertion tests](infra/tests/test_platform_stack.py) that enforce security properties (encryption, no public access, TLS-only) |
 | **Advanced SQL & data models** | [`warehouse/dbt/`](warehouse/dbt/models): incremental model with late-data lookback, gaps-and-islands stuck-sensor detection, `RANGE` window statistics, peer benchmarking with ordered-set aggregates |
+| **Portable SQL / Snowflake** | [`warehouse/snowflake/`](warehouse/snowflake/): the same dbt project builds on Snowflake (`dbt build --target snowflake`, 89/89 passing on a live account) through [cross-database macros](warehouse/dbt/macros/cross_db.sql), with key-pair service auth, least-privilege roles and a credit cap ([ADR 0010](docs/adr/0010-snowflake-port.md)). CI builds every change on an ephemeral **zero-copy clone** of the live warehouse ([ADR 0011](docs/adr/0011-snowflake-ci-clones.md)) |
+| **Data governance (row / column security)** | [`governance.sql`](warehouse/snowflake/governance.sql) + [`macros/governance.sql`](warehouse/dbt/macros/governance.sql): building-level **row access policies** and **tag-based masking** of commercially sensitive costs, owned by a separate governor role and declared in the dbt model YAML ([ADR 0012](docs/adr/0012-snowflake-governance.md)) |
+| **Lakehouse / Spark / Microsoft Fabric** | [`fabric/`](fabric/): medallion Bronze → Silver in PySpark notebooks on Delta, synced to a Fabric workspace with Git integration; Silver matches the dbt warehouse row for row, with identical data-quality flags |
 | **Asset condition, maintenance spend, accessibility compliance** | [`marts/estates/`](warehouse/dbt/models/marts/estates): risk-scored investment priority, backlog, reactive-vs-planned spend, SLA, RAG compliance |
 | **Quantify energy, cost and performance impacts** | [`mart_out_of_hours_opportunity`](warehouse/dbt/models/marts/energy/mart_out_of_hours_opportunity.sql): peer-benchmarked savings in £ and tCO₂e |
 | **Self-service dashboards for non-technical users** | [`dashboards/build_dashboards.py`](dashboards/build_dashboards.py): three role-based dashboards, plain-English descriptions on every panel |
@@ -122,6 +125,27 @@ npx aws-cdk@2.170.0 deploy -c env_name=dev -c alarm_email=you@example.ac.uk
 ```
 
 After deploying, run `db/init` against the cluster to create the roles and schemas, then point dbt at the cluster endpoint.
+
+**Running the warehouse on Snowflake** (free 30-day trial): create the account with [`warehouse/snowflake/setup.sql`](warehouse/snowflake/setup.sql), then `python -m smart_campus.load_snowflake load` and `dbt build --target snowflake`. The step-by-step guide is in [`warehouse/snowflake/README.md`](warehouse/snowflake/README.md).
+
+**Running the lakehouse on Microsoft Fabric** (free trial capacity): connect a workspace to `fabric/workspace` with Git integration, then run the Bronze and Silver notebooks. The steps are in [`fabric/SETUP.md`](fabric/SETUP.md).
+
+---
+
+## Beyond PostgreSQL: Snowflake and Microsoft Fabric
+
+The core platform runs on PostgreSQL, because that's the right size for one campus and it runs free, locally and on all three clouds. But most estates and analytics teams already have a data platform, usually **Snowflake** or a **Microsoft (Fabric / Power BI)** estate. The business logic here (anomaly rules, peer benchmarks, savings in £ and tCO₂e, the estates marts) should be useful on whichever platform they already have, so the project shows it on both.
+
+| | Snowflake | Microsoft Fabric |
+|---|---|---|
+| **What it shows** | The *same* dbt project, unforked, building on a second warehouse engine | The same logic rebuilt *natively* as a Spark lakehouse |
+| **How** | Cross-database macros dispatch the ~10 Postgres-only constructs; everything else is portable SQL | Medallion architecture: immutable Bronze landing → typed, deduplicated, DQ-gated Silver on Delta |
+| **Why it matters** | Avoids lock-in: the models, 60 tests and data dictionary move with the team. Snowflake separates storage from compute, so the warehouse costs nothing when idle | Fits organisations on Microsoft 365 / Power BI: one tenant, Direct Lake reporting without import refreshes, and Git-versioned workspace items |
+| **Engineering points** | Key-pair `SERVICE` users, LOADER / TRANSFORMER / REPORTER roles matching the Postgres roles, resource monitor credit cap, bulk Parquet `COPY INTO`; CI on zero-copy clones; row access and tag-based masking declared in dbt | Fabric Git integration (items as code), data-quality results table with a fail-the-run gate, run log per table |
+| **Evidence** | Live trial account: 4.39M readings loaded in 13 s; `dbt build` **89/89 passed** in 29 s. [`fingerprint.sql`](warehouse/snowflake/fingerprint.sql) compares every mart with Postgres | Run locally on Spark 3.5 / Delta: 3,283,494 readings match the Postgres warehouse **row for row**, with identical `is_spike` / `is_stuck` flags |
+| **Status** | Port complete ([ADR 0010](docs/adr/0010-snowflake-port.md)); clone CI and governance added ([0011](docs/adr/0011-snowflake-ci-clones.md), [0012](docs/adr/0012-snowflake-governance.md)) | Bronze and Silver built; Gold warehouse, Direct Lake model, Power BI and Real-Time Intelligence planned ([roadmap](fabric/README.md#target-layout)) |
+
+In both cases parity is checked against the PostgreSQL warehouse, not assumed: by row counts and checksums for every mart, and row by row for the Silver readings.
 
 ---
 
@@ -192,7 +216,9 @@ The simulator injects these faults on purpose (`SIM_FAULT_RATE`) so every defenc
 ├── src/smart_campus/      extract, loaders, simulator, MQTT bridge, synthetic data
 ├── lambdas/ingest/        ingest Lambda (validation, sinks, handler) - same code locally and in AWS
 ├── db/init/               roles, schemas, raw tables (runs on first DB start)
-├── warehouse/dbt/         seeds, staging, intermediate, marts, tests, docs
+├── warehouse/dbt/         seeds, staging, intermediate, marts, tests, docs (Postgres + Snowflake targets)
+├── warehouse/snowflake/   Snowflake account setup, RAW DDL, governance policies, CI role, runbook, cross-engine fingerprint
+├── fabric/                Microsoft Fabric workspace (Git-synced notebooks), setup guide, roadmap
 ├── dashboards/            dashboards-as-code generator + SQL smoke test + generated Grafana JSON
 ├── infra/                 AWS CDK app + template tests
 ├── infra-azure/           Azure Bicep template + deploy/teardown script

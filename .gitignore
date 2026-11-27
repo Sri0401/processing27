@@ -5,6 +5,7 @@ data/synthetic/
 
 # Python
 .venv/
+.venv-snowflake/
 __pycache__/
 *.pyc
 .pytest_cache/
@@ -26,6 +27,8 @@ node_modules/
 .env
 .azure/
 *.pem
+*.p8
+.snowflake/
 
 # Editors / OS
 .vscode/

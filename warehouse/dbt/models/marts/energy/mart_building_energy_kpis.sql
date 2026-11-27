@@ -16,10 +16,10 @@ per_meter as (
         building_id,
         meter,
         count(*)                                                    as hours_reported,
-        count(*) filter (where not is_valid)                        as hours_flagged,
+        count(case when not is_valid then 1 end)                    as hours_flagged,
         sum(kwh_clean)                                              as kwh,
-        sum(kwh_clean) filter (where not is_occupied)               as unoccupied_kwh,
-        sum(kwh_clean) filter (where is_occupied)                   as occupied_kwh,
+        sum(case when not is_occupied then kwh_clean end)           as unoccupied_kwh,
+        sum(case when is_occupied then kwh_clean end)               as occupied_kwh,
         sum(cost_gbp_clean)                                         as cost_gbp,
         sum(kgco2e_clean) / 1000.0                                  as tco2e,
         percentile_cont(0.10) within group (order by kwh_clean)     as baseload_kw,
@@ -34,7 +34,7 @@ kpis as (
         b.building_name,
         b.space_usage,
         b.floor_area_m2,
-        m.hours_reported::numeric / {{ 366 if kpi_year % 4 == 0 else 365 }} / 24   as data_coverage,
+        cast(m.hours_reported as {{ dbt.type_numeric() }}) / {{ 366 if kpi_year % 4 == 0 else 365 }} / 24   as data_coverage,
         m.unoccupied_kwh / nullif(m.kwh, 0)                         as unoccupied_share,
         m.baseload_kw / nullif(m.peak_kw, 0)                        as baseload_to_peak_ratio
     from per_meter m

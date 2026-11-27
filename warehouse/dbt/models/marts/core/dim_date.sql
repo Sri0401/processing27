@@ -1,6 +1,5 @@
 with days as (
-    select d::date as date_day
-    from generate_series('2016-01-01'::date, '2017-12-31'::date, interval '1 day') d
+    {{ calendar_days('2016-01-01', '2017-12-31') }}
 )
 
 select
@@ -8,8 +7,8 @@ select
     extract(year from date_day)::int                as year,
     extract(month from date_day)::int               as month,
     date_trunc('month', date_day)::date             as month_start,
-    to_char(date_day, 'Dy')                         as day_name,
-    extract(isodow from date_day) in (6, 7)         as is_weekend,
+    {{ day_name_short('date_day') }}                 as day_name,
+    {{ iso_day_of_week('date_day') }} in (6, 7)      as is_weekend,
     t.academic_year,
     coalesce(t.term, 'Vacation')                    as term,
     t.term is not null                              as is_term_time

@@ -11,3 +11,17 @@ smart_campus:
       schema: staging
       sslmode: "{{ env_var('DB_SSLMODE', 'prefer') }}"
       threads: "{{ env_var('DBT_THREADS', '4') | int }}"
+    # Snowflake port: `dbt build --target snowflake`. Key-pair auth as the SVC_SMART_CAMPUS
+    # service user; account setup in warehouse/snowflake/setup.sql. Only the selected target
+    # is rendered, so these variables are needed only when you use it.
+    snowflake:
+      type: snowflake
+      account: "{{ env_var('SNOWFLAKE_ACCOUNT') }}"
+      user: "{{ env_var('SNOWFLAKE_USER', 'SVC_SMART_CAMPUS') }}"
+      private_key_path: "{{ env_var('SNOWFLAKE_PRIVATE_KEY_PATH') }}"
+      role: "{{ env_var('SNOWFLAKE_ROLE', 'TRANSFORMER') }}"   # CI: CI_RUNNER, on a clone
+      warehouse: "{{ env_var('SNOWFLAKE_WAREHOUSE', 'TRANSFORM_WH') }}"
+      database: "{{ env_var('SNOWFLAKE_DATABASE', 'SMART_CAMPUS') }}"
+      schema: staging
+      threads: "{{ env_var('DBT_THREADS', '4') | int }}"
+      query_tag: dbt_smart_campus

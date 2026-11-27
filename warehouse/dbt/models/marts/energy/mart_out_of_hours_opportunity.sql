@@ -38,14 +38,22 @@ calc as (
         p.peer_median_unoccupied_share,
         k.cost_gbp / k.kwh                                              as avg_gbp_per_kwh,
         k.tco2e / k.kwh                                                 as avg_tco2e_per_kwh,
-        greatest(
-            k.unoccupied_kwh
-            - p.peer_median_unoccupied_share / (1 - p.peer_median_unoccupied_share) * k.occupied_kwh,
-            0
-        )                                                               as savings_kwh
+        k.unoccupied_kwh
+            - p.peer_median_unoccupied_share / (1 - p.peer_median_unoccupied_share) * k.occupied_kwh
+                                                                        as excess_unoccupied_kwh
     from kpis k
     join peer p using (space_usage, meter)
     where p.peer_count >= 3          -- not enough peers -> no benchmark
+),
+
+savings as (
+    -- The median building itself should save exactly 0, but floating-point rounding leaves
+    -- +/-1e-10 kWh, and its sign depends on summation order. Treat < 1 Wh as no saving so
+    -- results (and ranks) are deterministic across runs and databases.
+    select
+        *,
+        case when excess_unoccupied_kwh > 0.001 then excess_unoccupied_kwh else 0 end as savings_kwh
+    from calc
 )
 
 select
@@ -54,4 +62,4 @@ select
     savings_kwh * avg_tco2e_per_kwh                                     as savings_tco2e,
     savings_kwh / nullif(kwh, 0)                                        as savings_share_of_total,
     rank() over (order by savings_kwh * avg_gbp_per_kwh desc)           as opportunity_rank
-from calc
+from savings
